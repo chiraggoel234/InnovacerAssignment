@@ -1,0 +1,47 @@
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: member-hub
+  # Local default: file-backed H2 in PostgreSQL mode. In deployment DATABASE_URL
+  # (postgres://user:pass@host:port/db) switches to PostgreSQL, see DataSourceConfig.
+  datasource:
+    url: ${JDBC_URL:jdbc:h2:file:./var/memberhub;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH}
+    username: ${JDBC_USER:sa}
+    password: ${JDBC_PASSWORD:}
+  flyway:
+    enabled: true
+
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: INFO
+    org.springframework.web: WARN
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+app:
+  # Folder holding one sub-folder per tenant with that tenant's export files.
+  data-dir: ${DATA_DIR:./data}
+  # Tenants ingested automatically at startup (comma separated). Empty = none.
+  ingest-on-startup: ${INGEST_ON_STARTUP:heron-point}
+  # Quality measures in scope for each tenant this year.
+  quality-measures: COL-E,CBP,GSD
+  # Do not call a member again within this many days of a "reached" outcome.
+  reached-cooldown-days: 14
+  # API keys: tenant:role:key, comma separated. Roles: agent, admin.
+  # The defaults below are for local runs only; deployments must set API_KEYS.
+  api-keys: ${API_KEYS:heron-point:agent:dev-agent-key,heron-point:admin:dev-admin-key}
