@@ -35,7 +35,11 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 
     private final List<Key> keys = new ArrayList<>();
 
-    public ApiKeyFilter(@Value("${app.api-keys}") String config) {
+    public ApiKeyFilter(@Value("${app.api-keys}") String config, @Value("${DATABASE_URL:}") String databaseUrl) {
+        if (!databaseUrl.isBlank() && config.contains("dev-admin-key")) {
+            // Deployed against a real database: refuse to start with the published local keys.
+            throw new IllegalStateException("API_KEYS must be set when DATABASE_URL is set");
+        }
         for (String entry : config.split(",")) {
             String[] p = entry.trim().split(":", 3);
             if (p.length == 3 && !p[2].isBlank()) {
