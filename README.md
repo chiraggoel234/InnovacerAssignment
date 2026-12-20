@@ -16,11 +16,17 @@ Deployed at **https://member-hub-g7n3.onrender.com** (Render free plan; the firs
 | [`/readyz`](https://member-hub-g7n3.onrender.com/readyz) | Database up and startup ingest completed |
 | [`/healthz`](https://member-hub-g7n3.onrender.com/healthz) | Liveness |
 
-**With a key.** Member data is PHI, so it requires an API key. Reviewer keys are provided in the submission, never in this public repo.
+**With a key.** Member data is PHI, so the member endpoints require an API key. All data in this service is synthetic, so a **sample agent key** is published here for review:
+
+```
+X-API-Key: jdxp786qaebswfhg5cztoni1r2lyu043
+```
+
+It is for review only and will be rotated afterwards. It can read members, the call list and search, and log outcomes. It cannot run ingest or open the admin view. The **admin** key is provided only in the submission, never in this public repo. A real deployment would never publish a key.
 
 ```bash
 URL=https://member-hub-g7n3.onrender.com
-KEY=<agent key from the submission>
+KEY=jdxp786qaebswfhg5cztoni1r2lyu043
 
 # Prioritised, consent-aware call list for one care manager
 curl -s "$URL/api/v1/tenants/heron-point/call-list?care_manager=Gomez%20L.&size=5" -H "X-API-Key: $KEY"
