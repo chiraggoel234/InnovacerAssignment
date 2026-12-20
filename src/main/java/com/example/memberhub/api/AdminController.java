@@ -74,6 +74,30 @@ public class AdminController {
         return out;
     }
 
+    /**
+     * Public, unauthenticated status: aggregate counts, run history, rejects by reason and metrics
+     * for every tenant. Contains no member identifiers or names, so it is safe to expose.
+     */
+    @GetMapping("/status")
+    public Map<String, Object> publicStatus() {
+        Map<String, Object> tenants = new LinkedHashMap<>();
+        for (String tenant : jdbc.queryForList("select distinct tenant_id from ingest_run order by tenant_id", String.class)) {
+            Map<String, Object> full = status(tenant);
+            Map<String, Object> t = new LinkedHashMap<>();
+            t.put("metrics", full.get("metrics"));
+            t.put("counts", full.get("counts"));
+            t.put("rejects_by_reason", jdbc.queryForList(
+                    "select source_unit, reason, count(*) as records from ingest_reject where tenant_id = ? group by source_unit, reason order by source_unit, reason", tenant));
+            t.put("runs", full.get("runs"));
+            tenants.put(tenant, t);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("service", "member-hub");
+        out.put("note", "Aggregates only. Member endpoints and /admin/{tenant} require an API key.");
+        out.put("tenants", tenants);
+        return out;
+    }
+
     @GetMapping(value = "/admin/{tenant}", produces = MediaType.TEXT_HTML_VALUE)
     public String page(@PathVariable String tenant) {
         Map<String, Object> s = status(tenant);

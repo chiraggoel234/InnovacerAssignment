@@ -143,6 +143,16 @@ class MemberHubIntegrationTest {
         call(get("/readyz"), 200);
     }
 
+    @Test @Order(5)
+    void publicStatusNeedsNoKeyAndHasNoMemberData() throws Exception {
+        String body = mvc.perform(get("/status")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode counts = om.readTree(body).get("tenants").get("heron-point").get("counts");
+        assertThat(counts.get("golden_members").asInt()).isEqualTo(112);
+        assertThat(counts.get("source_member_ids").asInt()).isEqualTo(115);
+        assertThat(body).doesNotContain("SYN-M-").doesNotContain("Oyelaran").doesNotContain("555-01");
+        mvc.perform(get("/")).andExpect(status().isOk());
+    }
+
     @Test @Order(6)
     void searchFindsFormalNameFromNickname() throws Exception {
         JsonNode r = call(post(T + "/members/search").header("X-API-Key", "agent-k").contentType(MediaType.APPLICATION_JSON)

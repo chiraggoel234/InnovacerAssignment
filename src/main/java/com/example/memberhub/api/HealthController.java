@@ -20,9 +20,25 @@ public class HealthController {
         this.startup = startup;
     }
 
-    @GetMapping({"/healthz", "/"})
+    @GetMapping("/healthz")
     public Map<String, String> live() {
         return Map.of("status", "UP", "service", "member-hub");
+    }
+
+    /** Landing page: where to look, for anyone opening the base URL. */
+    @GetMapping("/")
+    public Map<String, Object> index() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("service", "member-hub");
+        m.put("status", "UP");
+        m.put("public", Map.of("liveness", "/healthz", "readiness", "/readyz", "status", "/status"));
+        m.put("needs_api_key", Map.of(
+                "admin_view", "/admin/{tenant}",
+                "member_lookup", "POST /api/v1/tenants/{tenant}/members/lookup",
+                "member_search", "POST /api/v1/tenants/{tenant}/members/search",
+                "call_list", "GET /api/v1/tenants/{tenant}/call-list?care_manager=...",
+                "outcomes", "POST /api/v1/tenants/{tenant}/outcomes"));
+        return m;
     }
 
     @GetMapping("/readyz")

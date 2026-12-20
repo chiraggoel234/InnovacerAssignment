@@ -4,10 +4,48 @@ A backend that merges vendor member exports into one golden record per person, s
 
 Stack: Java 17+, Spring Boot 3.4, JDBC, Flyway. Locally it uses H2 in PostgreSQL mode, and PostgreSQL when `DATABASE_URL` is set.
 
+## How to review
+
+Deployed at **https://member-hub-g7n3.onrender.com** (Render free plan; the first request after 15 idle minutes takes ~50 s).
+
+**No key needed:**
+
+| URL | Shows |
+|---|---|
+| [`/status`](https://member-hub-g7n3.onrender.com/status) | Counts (115 source IDs, 112 golden, 3 merged, rejects, claims), ingest run history, rejects by reason, ingest lag. Aggregates only, no member data. |
+| [`/readyz`](https://member-hub-g7n3.onrender.com/readyz) | Database up and startup ingest completed |
+| [`/healthz`](https://member-hub-g7n3.onrender.com/healthz) | Liveness |
+
+**With a key.** Member data is PHI, so it requires an API key. Reviewer keys are provided in the submission, never in this public repo.
+
+```bash
+URL=https://member-hub-g7n3.onrender.com
+KEY=<agent key from the submission>
+
+# Prioritised, consent-aware call list for one care manager
+curl -s "$URL/api/v1/tenants/heron-point/call-list?care_manager=Gomez%20L.&size=5" -H "X-API-Key: $KEY"
+
+# Lookup by a merged-away ID (Paco) returns the golden record (Francisco, SYN-M-865789)
+curl -s -X POST "$URL/api/v1/tenants/heron-point/members/lookup" -H "X-API-Key: $KEY" \
+     -H "Content-Type: application/json" -d '{"mbr_id":"SYN-M-105520"}'
+
+# Search: a nickname finds the formal name
+curl -s -X POST "$URL/api/v1/tenants/heron-point/members/search" -H "X-API-Key: $KEY" \
+     -H "Content-Type: application/json" -d '{"name":"bill","birth_year":1965}'
+```
+
+Admin view (merges with field conflicts, review queue, rejects): open `$URL/admin/heron-point` in a browser. Use any username and the **admin** key as the password.
+
+To check idempotency yourself, re-run the ingest with the admin key, then compare `/status`. The new run shows `records_new: 0` and every count stays the same:
+
+```bash
+curl -s -X POST "$URL/api/v1/tenants/heron-point/admin/ingest" -H "X-API-Key: <admin key>"
+```
+
 ## Run
 
 ```bash
-./mvnw test        # or: mvn test   (8 integration tests)
+./mvnw test        # or: mvn test   (9 integration tests)
 mvn -DskipTests package && java -jar target/member-hub.jar
 # or
 docker build -t member-hub . && docker run -p 8080:8080 member-hub
@@ -23,7 +61,7 @@ Pass the key as `X-API-Key`, as `Authorization: Bearer`, or (for the admin page)
 
 | Method | Path | Role |
 |---|---|---|
-| GET | `/healthz`, `/readyz` | public |
+| GET | `/healthz`, `/readyz`, `/status` (aggregates only) | public |
 | POST | `/api/v1/tenants/{t}/members/lookup` `{"mbr_id":"SYN-M-105520"}` | agent |
 | POST | `/api/v1/tenants/{t}/members/search` `{"name":"bill","birth_year":1965}` | agent |
 | GET | `/api/v1/tenants/{t}/call-list?care_manager=Gomez%20L.&page=0&size=25[&as_of=2026-12-15]` | agent |
