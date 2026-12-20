@@ -145,12 +145,19 @@ class MemberHubIntegrationTest {
 
     @Test @Order(5)
     void publicStatusNeedsNoKeyAndHasNoMemberData() throws Exception {
-        String body = mvc.perform(get("/status")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String body = mvc.perform(get("/status.json")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         JsonNode counts = om.readTree(body).get("tenants").get("heron-point").get("counts");
         assertThat(counts.get("golden_members").asInt()).isEqualTo(112);
         assertThat(counts.get("source_member_ids").asInt()).isEqualTo(115);
         assertThat(body).doesNotContain("SYN-M-").doesNotContain("Oyelaran").doesNotContain("555-01");
         mvc.perform(get("/")).andExpect(status().isOk());
+
+        String html = mvc.perform(get("/status")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("<h1>member-hub: public status</h1>").contains("golden_members");
+        assertThat(html).doesNotContain("SYN-M-").doesNotContain("Oyelaran").doesNotContain("555-01");
+
+        // Unknown paths are 404, not 500.
+        mvc.perform(get("/no-such-page")).andExpect(status().isNotFound());
     }
 
     @Test @Order(6)

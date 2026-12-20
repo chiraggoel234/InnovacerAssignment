@@ -31,7 +31,7 @@ public class HealthController {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("service", "member-hub");
         m.put("status", "UP");
-        m.put("public", Map.of("liveness", "/healthz", "readiness", "/readyz", "status", "/status"));
+        m.put("public", Map.of("liveness", "/healthz", "readiness", "/readyz", "status_page", "/status", "status_json", "/status.json"));
         m.put("needs_api_key", Map.of(
                 "admin_view", "/admin/{tenant}",
                 "member_lookup", "POST /api/v1/tenants/{tenant}/members/lookup",

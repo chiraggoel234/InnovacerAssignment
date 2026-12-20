@@ -26,6 +26,14 @@ public class ApiErrors {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "not_found"));
     }
 
+    @ExceptionHandler({org.springframework.web.servlet.resource.NoResourceFoundException.class,
+            org.springframework.web.HttpRequestMethodNotSupportedException.class})
+    ResponseEntity<Map<String, String>> noRoute(Exception e) {
+        HttpStatus st = e instanceof org.springframework.web.HttpRequestMethodNotSupportedException
+                ? HttpStatus.METHOD_NOT_ALLOWED : HttpStatus.NOT_FOUND;
+        return ResponseEntity.status(st).body(Map.of("error", st == HttpStatus.NOT_FOUND ? "not_found" : "method_not_allowed"));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException e) {
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage() == null ? "bad_request" : e.getMessage()));

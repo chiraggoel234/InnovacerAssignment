@@ -78,7 +78,7 @@ public class AdminController {
      * Public, unauthenticated status: aggregate counts, run history, rejects by reason and metrics
      * for every tenant. Contains no member identifiers or names, so it is safe to expose.
      */
-    @GetMapping("/status")
+    @GetMapping("/status.json")
     public Map<String, Object> publicStatus() {
         Map<String, Object> tenants = new LinkedHashMap<>();
         for (String tenant : jdbc.queryForList("select distinct tenant_id from ingest_run order by tenant_id", String.class)) {
@@ -98,15 +98,40 @@ public class AdminController {
         return out;
     }
 
+    /** Public admin/status view for a browser: the same aggregates as /status.json, no sign-in, no member data. */
+    @GetMapping(value = "/status", produces = MediaType.TEXT_HTML_VALUE)
+    public String publicStatusPage() {
+        Map<String, Object> s = publicStatus();
+        StringBuilder h = new StringBuilder(head("member-hub status"));
+        h.append("<h1>member-hub: public status</h1>")
+         .append("<p>Aggregates only: no member identifiers or names. Health: <a href=\"/healthz\">/healthz</a> · ")
+         .append("Readiness: <a href=\"/readyz\">/readyz</a> · JSON: <a href=\"/status.json\">/status.json</a>. ")
+         .append("Member endpoints and the full admin view (/admin/{tenant}, with merges and review queue) need an API key.</p>");
+        Map<?, ?> tenants = (Map<?, ?>) s.get("tenants");
+        if (tenants.isEmpty()) h.append("<p>No ingest has run yet.</p>");
+        tenants.forEach((tenant, v) -> {
+            Map<?, ?> t = (Map<?, ?>) v;
+            h.append("<h2>Tenant: ").append(esc(tenant)).append("</h2>");
+            h.append("<h3>Metrics</h3>").append(kv((Map<?, ?>) t.get("metrics")));
+            h.append("<h3>Counts</h3>").append(kv((Map<?, ?>) t.get("counts")));
+            h.append("<h3>Rejects by reason</h3>").append(table((List<?>) t.get("rejects_by_reason")));
+            h.append("<h3>Ingest runs</h3>").append(table((List<?>) t.get("runs")));
+        });
+        return h.append("</body></html>").toString();
+    }
+
+    private static String head(String title) {
+        return "<!doctype html><html><head><meta charset=utf-8><title>" + esc(title) + "</title><style>"
+                + "body{font:14px system-ui,sans-serif;margin:24px;color:#222}table{border-collapse:collapse;margin:8px 0 24px}"
+                + "td,th{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}"
+                + "h1{font-size:20px}h2{font-size:17px;margin-top:28px}h3{font-size:15px;margin-top:20px}</style></head><body>";
+    }
+
     @GetMapping(value = "/admin/{tenant}", produces = MediaType.TEXT_HTML_VALUE)
     public String page(@PathVariable String tenant) {
         Map<String, Object> s = status(tenant);
-        StringBuilder h = new StringBuilder();
-        h.append("<!doctype html><html><head><meta charset=utf-8><title>member-hub admin</title><style>")
-         .append("body{font:14px system-ui,sans-serif;margin:24px;color:#222}table{border-collapse:collapse;margin:8px 0 24px}")
-         .append("td,th{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}")
-         .append("h1{font-size:20px}h2{font-size:16px;margin-top:24px}</style></head><body>")
-         .append("<h1>member-hub admin: ").append(esc(tenant)).append("</h1>");
+        StringBuilder h = new StringBuilder(head("member-hub admin"));
+        h.append("<h1>member-hub admin: ").append(esc(tenant)).append("</h1>");
         h.append("<h2>Metrics</h2>").append(kv((Map<?, ?>) s.get("metrics")));
         h.append("<h2>Counts</h2>").append(kv((Map<?, ?>) s.get("counts")));
         for (String section : List.of("runs", "rejects", "merges", "match_reviews")) {

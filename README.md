@@ -12,7 +12,7 @@ Deployed at **https://member-hub-g7n3.onrender.com** (Render free plan; the firs
 
 | URL | Shows |
 |---|---|
-| [`/status`](https://member-hub-g7n3.onrender.com/status) | Counts (115 source IDs, 112 golden, 3 merged, rejects, claims), ingest run history, rejects by reason, ingest lag. Aggregates only, no member data. |
+| [`/status`](https://member-hub-g7n3.onrender.com/status) | **Public admin/status view** (HTML): counts (115 source IDs, 112 golden, 3 merged, rejects, claims), ingest run history, rejects by reason, ingest lag. Aggregates only, no member data. Same data as JSON at [`/status.json`](https://member-hub-g7n3.onrender.com/status.json). |
 | [`/readyz`](https://member-hub-g7n3.onrender.com/readyz) | Database up and startup ingest completed |
 | [`/healthz`](https://member-hub-g7n3.onrender.com/healthz) | Liveness |
 
@@ -42,7 +42,7 @@ curl -s -X POST "$URL/api/v1/tenants/heron-point/members/search" -H "X-API-Key: 
 
 Admin view (merges with field conflicts, review queue, rejects): open `$URL/admin/heron-point` in a browser. Use any username and the **admin** key as the password.
 
-To check idempotency yourself, re-run the ingest with the admin key, then compare `/status`. The new run shows `records_new: 0` and every count stays the same:
+To check idempotency yourself, re-run the ingest with the admin key, then compare [`/status`](https://member-hub-g7n3.onrender.com/status). The new run shows `records_new: 0` and every count stays the same:
 
 ```bash
 curl -s -X POST "$URL/api/v1/tenants/heron-point/admin/ingest" -H "X-API-Key: <admin key>"
@@ -67,7 +67,7 @@ Pass the key as `X-API-Key`, as `Authorization: Bearer`, or (for the admin page)
 
 | Method | Path | Role |
 |---|---|---|
-| GET | `/healthz`, `/readyz`, `/status` (aggregates only) | public |
+| GET | `/healthz`, `/readyz`, `/status` (HTML), `/status.json` (aggregates only) | public |
 | POST | `/api/v1/tenants/{t}/members/lookup` `{"mbr_id":"SYN-M-105520"}` | agent |
 | POST | `/api/v1/tenants/{t}/members/search` `{"name":"bill","birth_year":1965}` | agent |
 | GET | `/api/v1/tenants/{t}/call-list?care_manager=Gomez%20L.&page=0&size=25[&as_of=2026-12-15]` | agent |
