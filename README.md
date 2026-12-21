@@ -68,14 +68,13 @@ Full daily CSV snapshot, one row per person:
 - Tests: `SmsExportTest` (each exclusion rule, exact match with the call lists, no duplicates, no IDs or last
   names, stable token, revocation) and `SmsExportSwitchTest`.
 
-**Change note.** Added a daily CSV SMS export built from golden records, reusing the call-list eligibility code
-so both always agree; one row per person with an opaque stable token, first name, phone, language and all open
-measure codes. I chose to exclude members whose last call ended `wrong_number`, because a text to a reassigned
-number discloses PHI to a stranger; they return once an agent logs a good contact. Deferred: ingesting Orchard's
-STOP replies and delivery results (today an admin resolves the token and logs a revocation), templates for
-`zh`/`vi`, delta files and an SFTP push. Risks: rotating the token secret changes every token; a merge that
-changes the surviving golden ID changes that person's token; a member revoked after Orchard's daily pull can still
-be texted that day.
+**Change note.** Added `GET /exports/sms-reminders.csv`: a full daily CSV built from golden records with the
+call list's own eligibility code, so the two always agree. One row per person: opaque stable token (not mbr_id),
+first name, phone, language, all open measure codes. New export-only key role, pull audit and an off switch.
+I exclude members whose last call ended `wrong_number`, because texting a reassigned number discloses PHI.
+Deferred: ingesting Orchard's STOP replies and delivery results (an admin resolves tokens by hand for now),
+`zh`/`vi` templates, delta files. Risks: rotating the token secret, or a merge changing the survivor, changes
+tokens; a revocation after the daily pull is only seen in the next one.
 
 ## Run
 
