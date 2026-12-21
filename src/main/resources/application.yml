@@ -42,6 +42,16 @@ app:
   quality-measures: COL-E,CBP,GSD
   # Do not call a member again within this many days of a "reached" outcome.
   reached-cooldown-days: 14
-  # API keys: tenant:role:key, comma separated. Roles: agent, admin.
+  # Daily SMS reminder export pulled by Orchard (GET /api/v1/tenants/{t}/exports/sms-reminders.csv).
+  sms-export:
+    # Off switch: SMS_EXPORT_ENABLED=false makes the endpoint answer 503 export_disabled.
+    enabled: ${SMS_EXPORT_ENABLED:true}
+    # Secret for the opaque per-member export token (HMAC). Rotating it changes every token.
+    # Deployments must set it; with the dev value the export refuses to run against PostgreSQL.
+    token-secret: ${EXPORT_TOKEN_SECRET:dev-export-token-secret}
+    # measure_code lists every open in-scope measure, '|'-joined in this order (one row per person).
+    measure-priority: ${SMS_MEASURE_PRIORITY:COL-E,CBP,GSD}
+  # API keys: tenant:role:key, comma separated. Roles: agent, admin, export.
+  # export keys can only pull /exports/**; admin keys can too.
   # The defaults below are for local runs only; deployments must set API_KEYS.
   api-keys: ${API_KEYS:heron-point:agent:dev-agent-key,heron-point:admin:dev-admin-key}

@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
  * Tenant-scoped API keys with two roles. A key only works for its own tenant.
  *  - agent: member lookup/search, call list, outcomes
  *  - admin: everything, including ingest and the admin view
+ *  - export: only the bulk exports under /exports (Orchard's daily SMS pull), nothing else
  * Keys arrive as "Authorization: Bearer KEY", "X-API-Key: KEY", or HTTP Basic (any user, key as
  * password) so the admin page can be opened in a browser. Keys never go in URLs.
  */
@@ -54,12 +55,14 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         String path = req.getRequestURI();
         String tenant;
         boolean adminOnly;
+        boolean exportPath = false;
         Matcher api = API.matcher(path);
         Matcher page = ADMIN_PAGE.matcher(path);
         if (api.matches()) {
             tenant = api.group(1);
             String rest = api.group(2) == null ? "" : api.group(2);
             adminOnly = rest.startsWith("/admin");
+            exportPath = rest.startsWith("/exports");
         } else if (page.matches()) {
             tenant = page.group(1);
             adminOnly = true;
@@ -78,7 +81,13 @@ public class ApiKeyFilter extends OncePerRequestFilter {
             deny(res, 403, "forbidden");
             return;
         }
-        if (adminOnly && !"admin".equals(key.role())) {
+        boolean allowed = switch (key.role()) {
+            case "admin" -> true;
+            case "agent" -> !adminOnly && !exportPath;
+            case "export" -> exportPath;
+            default -> false;
+        };
+        if (!allowed) {
             deny(res, 403, "forbidden");
             return;
         }

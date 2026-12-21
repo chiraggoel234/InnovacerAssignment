@@ -48,6 +48,35 @@ To check idempotency yourself, re-run the ingest with the admin key, then compar
 curl -s -X POST "$URL/api/v1/tenants/heron-point/admin/ingest" -H "X-API-Key: <admin key>"
 ```
 
+## Change: daily SMS reminder export for Orchard
+
+`GET https://member-hub-g7n3.onrender.com/api/v1/tenants/heron-point/exports/sms-reminders.csv`
+(header `X-API-Key: <export key>`, optional `?as_of=2026-12-15T00:00:00Z`)
+
+Full daily CSV snapshot, one row per person:
+`export_token,first_name,phone,language,measure_code` (e.g. `smx_…,Ana,+15855550176,es,CBP|GSD`).
+
+- **Eligibility is the call list's own rule** (`CallListService.exclusion`, shared code): no revoked consent,
+  no deceased or pending enrollment, at least one open COL-E/CBP/GSD gap, not reached in the last 14 days.
+  Unknown consent stays in. Being on a call list does not block a text.
+- **Held back on top: last outcome `wrong_number`** (decision, see note) and members with no valid phone.
+- `export_token` is an HMAC of tenant + golden ID (secret `EXPORT_TOKEN_SECRET`): opaque, stable day to day,
+  never the mbr_id. Admin-only `POST /admin/export-tokens/resolve` maps it back for opt-outs and delivery results.
+- New `export` role: an export key can pull `/exports/**` and nothing else. Every pull is recorded in
+  `export_pull` with counts only.
+- Off switch: `SMS_EXPORT_ENABLED=false` returns 503 `export_disabled`; the API and call list stay up.
+- Tests: `SmsExportTest` (each exclusion rule, exact match with the call lists, no duplicates, no IDs or last
+  names, stable token, revocation) and `SmsExportSwitchTest`.
+
+**Change note.** Added a daily CSV SMS export built from golden records, reusing the call-list eligibility code
+so both always agree; one row per person with an opaque stable token, first name, phone, language and all open
+measure codes. I chose to exclude members whose last call ended `wrong_number`, because a text to a reassigned
+number discloses PHI to a stranger; they return once an agent logs a good contact. Deferred: ingesting Orchard's
+STOP replies and delivery results (today an admin resolves the token and logs a revocation), templates for
+`zh`/`vi`, delta files and an SFTP push. Risks: rotating the token secret changes every token; a merge that
+changes the surviving golden ID changes that person's token; a member revoked after Orchard's daily pull can still
+be texted that day.
+
 ## Run
 
 ```bash

@@ -68,7 +68,8 @@ public class CallListService {
         return out;
     }
 
-    String exclusion(GoldenRow g, Instant asOf) {
+    /** Call-list eligibility. The SMS export reuses this so the two can never drift apart. */
+    public String exclusion(GoldenRow g, Instant asOf) {
         if ("revoked".equals(g.outreachConsent())) return "consent_revoked";
         if ("deceased".equals(g.enrollmentStatus())) return "deceased";
         if (!"active".equals(g.enrollmentStatus())) return "not_active_enrollment";

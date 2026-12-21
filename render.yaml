@@ -14,7 +14,11 @@ services:
       - key: INGEST_ON_STARTUP
         value: heron-point
       - key: API_KEYS
-        sync: false   # e.g. heron-point:agent:<random>,heron-point:admin:<random>
+        sync: false   # e.g. heron-point:agent:<random>,heron-point:admin:<random>,heron-point:export:<random>
+      - key: EXPORT_TOKEN_SECRET
+        generateValue: true   # opaque SMS export tokens; rotating it changes every token
+      - key: SMS_EXPORT_ENABLED
+        value: 'true'
 
 databases:
   - name: member-hub-db
