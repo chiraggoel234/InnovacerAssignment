@@ -63,8 +63,9 @@ Full daily CSV snapshot, one row per person:
 - `export_token` is an HMAC of tenant + golden ID (secret from `EXPORT_TOKEN_SECRET`, else generated once and kept in `app_secret`): opaque, stable day to day,
   never the mbr_id. Admin-only `POST /admin/export-tokens/resolve` maps it back for opt-outs and delivery results.
 - Each response carries `X-Export-Snapshot-Date`, `X-Export-Row-Count`, `X-Export-SHA256` (= `ETag`) and
-  `X-Export-Generated-At`. The snapshot defaults to today 00:00 UTC, so a retry returns identical bytes unless data
-  changed; a different SHA-256 for the same date means it did.
+  `X-Export-Generated-At`. The snapshot day is US Central (default today; `as_of=YYYY-MM-DD`), generated-at is UTC. Every pull is
+  recomputed and logged in `export_pull` with its checksum; same data gives identical bytes, so a different
+  SHA-256 for the same date means the data changed.
 - Every token sent is kept in `export_token`; after a merge an old token resolves to the survivor (admin only).
 - New `export` role: an export key can pull `/exports/**` and nothing else. Every pull is recorded in
   `export_pull` with counts only.
@@ -72,7 +73,10 @@ Full daily CSV snapshot, one row per person:
 - Tests: `SmsExportTest` (each exclusion rule, exact match with the call lists, no duplicates, no IDs or last
   names, stable token, revocation) and `SmsExportSwitchTest`.
 
-**Change note.** A daily CSV snapshot from golden records, reusing the call list's eligibility check: no revoked, deceased or pending members, no closed gaps, nobody reached in 14 days. One row per person: stable opaque token, first name, phone, language, open measures. Wrong-number contacts are excluded to avoid texting strangers. Headers carry row count, SHA-256 and a generated-at stamp; the same snapshot gives identical bytes.
+**Change note.** A daily CSV recomputed on every pull from golden records, reusing the call list's eligibility check: no revoked, deceased or pending members, no closed gaps, nobody reached in 14 days. One row per person: stable opaque token, first name, phone, language, open measures. Wrong-number contacts excluded. Snapshot date follows US Central; headers carry row count, SHA-256 and a UTC generated-at stamp. Same data, same bytes; every pull is logged. Orchard retries on mismatch, skipping the day if unverifiable.
+Assumptions (pending Ingrid): zh/vi get English; merges keep the survivor's token, old tokens map back on our side; revocations apply from the next pull.
+Deferred: automatic STOP handling.
+Rollback: `SMS_EXPORT_ENABLED=false` (503; API and call list unaffected).
 
 Assumptions (pending Ingrid): zh/vi members get English, language never rewritten; merges keep the survivor's token, old tokens map back on our side; revocations wait for the next daily pull, no urgent suppression list.
 

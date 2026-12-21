@@ -23,6 +23,9 @@ import java.util.Map;
 public class ExportController {
     private static final Logger log = LoggerFactory.getLogger(ExportController.class);
 
+    /** Snapshot days follow US Central, where the care managers and the 8:30 review run. Stamps stay UTC. */
+    static final java.time.ZoneId SNAPSHOT_ZONE = java.time.ZoneId.of("America/Chicago");
+
     private final SmsExportService export;
 
     public ExportController(SmsExportService export) {
@@ -30,25 +33,30 @@ public class ExportController {
     }
 
     /**
-     * Full daily CSV snapshot. The snapshot is fixed to a day (default: today, 00:00 UTC; or as_of=YYYY-MM-DD),
+     * Full daily CSV snapshot. The snapshot is fixed to a US Central day (default: today in Central; or as_of=YYYY-MM-DD),
      * so pulling the same snapshot again returns byte-identical CSV unless the underlying data changed.
      * Integrity travels in headers so the file itself stays identical: X-Export-Row-Count, X-Export-SHA256
      * (of the body), ETag, and X-Export-Generated-At (when this response was produced). Same snapshot date
-     * with a different SHA-256 means the data changed between pulls (e.g. a revocation).
+     * with a different SHA-256 means the data changed between pulls (e.g. a revocation). Every pull is recomputed,
+     * so a revocation is never held back to keep bytes identical, and every pull (served or refused) is logged
+     * in export_pull with its checksum.
      */
     @GetMapping("/exports/sms-reminders.csv")
     public ResponseEntity<?> smsReminders(@PathVariable String tenant, @RequestParam(name = "as_of", required = false) String asOf,
                                           HttpServletRequest req) {
-        if (!export.enabled()) return unavailable("export_disabled");
-        if (!export.configured()) return unavailable("export_not_configured");
         Instant at = parse(asOf);
+        String role = (String) req.getAttribute("auth.role");
+        if (!export.enabled()) {
+            export.recordRefusedPull(tenant, role, at, "export_disabled");
+            return unavailable("export_disabled");
+        }
         SmsExportService.Snapshot s = export.snapshot(tenant, at);
         String csv = SmsExportService.toCsv(s);
         String sha = SmsExportService.sha256(csv);
         export.recordTokens(tenant, s);
-        export.recordPull(tenant, (String) req.getAttribute("auth.role"), s);
+        export.recordPull(tenant, role, s, sha);
         log.info("sms export pulled tenant={} rows={} sha256={} excluded={}", tenant, s.rows().size(), sha, s.excluded());
-        String day = at.atZone(ZoneOffset.UTC).toLocalDate().toString();
+        String day = at.atZone(SNAPSHOT_ZONE).toLocalDate().toString();
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"sms-reminders-" + tenant + "-" + day + ".csv\"")
@@ -78,11 +86,11 @@ public class ExportController {
         return out;
     }
 
-    /** Snapshot instant: today 00:00 UTC by default; as_of may be a date (YYYY-MM-DD) or an ISO instant. */
+    /** Snapshot instant: start of today in US Central by default; as_of may be a Central date (YYYY-MM-DD) or an ISO instant. */
     private static Instant parse(String asOf) {
         try {
-            if (asOf == null || asOf.isBlank()) return java.time.LocalDate.now(ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
-            if (asOf.length() == 10) return java.time.LocalDate.parse(asOf).atStartOfDay(ZoneOffset.UTC).toInstant();
+            if (asOf == null || asOf.isBlank()) return java.time.LocalDate.now(SNAPSHOT_ZONE).atStartOfDay(SNAPSHOT_ZONE).toInstant();
+            if (asOf.length() == 10) return java.time.LocalDate.parse(asOf).atStartOfDay(SNAPSHOT_ZONE).toInstant();
             return Instant.parse(asOf);
         } catch (DateTimeParseException e) {
             throw new IllegalArgumentException("invalid_as_of");

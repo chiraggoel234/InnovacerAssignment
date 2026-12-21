@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class SmsExportSwitchTest {
     @Autowired MockMvc mvc;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
     void switchedOffExportAnswers503AndCallListStaysUp() throws Exception {
@@ -27,5 +28,8 @@ class SmsExportSwitchTest {
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("export_disabled"));
         mvc.perform(get("/api/v1/tenants/heron-point/call-list").param("care_manager", "Gomez L.").header("X-API-Key", "agent-k"))
                 .andExpect(status().isOk());
+        // Refused pulls are logged too.
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "select count(*) from export_pull where outcome = 'export_disabled'", Integer.class)).isEqualTo(1);
     }
 }

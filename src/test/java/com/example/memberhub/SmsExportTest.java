@@ -234,4 +234,32 @@ class SmsExportTest {
         assertThat(pull()).allSatisfy(row -> assertThat(jdbc.queryForObject(
                 "select count(*) from export_token where token = ?", Integer.class, row.get("token"))).isEqualTo(1));
     }
+
+    @Test @Order(10)
+    void everyPullIsLoggedWithTheChecksumServed() throws Exception {
+        int before = jdbc.queryForObject("select count(*) from export_pull", Integer.class);
+        var a = mvc.perform(get(CSV).param("as_of", DAY).header("X-API-Key", "export-k")).andReturn().getResponse();
+        var b = mvc.perform(get(CSV).param("as_of", DAY).header("X-API-Key", "export-k")).andReturn().getResponse();
+        List<Map<String, Object>> log = jdbc.queryForList(
+                "select sha256, rows_out, outcome, role from export_pull order by id desc limit 2");
+        assertThat(jdbc.queryForObject("select count(*) from export_pull", Integer.class)).isEqualTo(before + 2);
+        for (Map<String, Object> row : log) {
+            assertThat(row.get("sha256")).isEqualTo(a.getHeader("X-Export-SHA256"));
+            assertThat(row.get("rows_out")).isEqualTo(Integer.parseInt(a.getHeader("X-Export-Row-Count")));
+            assertThat(row.get("outcome")).isEqualTo("served");
+            assertThat(row.get("role")).isEqualTo("export");
+        }
+        assertThat(b.getHeader("X-Export-SHA256")).isEqualTo(a.getHeader("X-Export-SHA256"));   // same data, same bytes
+    }
+
+    @Test @Order(11)
+    void snapshotDayIsUsCentralAndGeneratedAtIsUtc() throws Exception {
+        var r = mvc.perform(get(CSV).param("as_of", DAY).header("X-API-Key", "export-k")).andReturn().getResponse();
+        assertThat(r.getHeader("X-Export-Snapshot-Date")).isEqualTo(DAY);
+        assertThat(r.getHeader("X-Export-As-Of")).isEqualTo(DAY + "T06:00:00Z");       // 00:00 CST
+        assertThat(r.getHeader("X-Export-Generated-At")).endsWith("Z");
+        // 21:00 Central on the 15th is already the 16th in UTC, but it is still the 15th's snapshot.
+        var late = mvc.perform(get(CSV).param("as_of", "2026-12-16T03:00:00Z").header("X-API-Key", "export-k")).andReturn().getResponse();
+        assertThat(late.getHeader("X-Export-Snapshot-Date")).isEqualTo(DAY);
+    }
 }

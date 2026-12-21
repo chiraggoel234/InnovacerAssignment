@@ -180,10 +180,21 @@ public class SmsExportService {
         }
     }
 
-    public void recordPull(String tenant, String role, Snapshot s) {
-        jdbc.update("insert into export_pull (tenant_id, export_name, role, as_of, rows_out, excluded, pulled_at) values (?, ?, ?, ?, ?, ?, ?)",
-                tenant, "sms-reminders", role == null ? "unknown" : role, java.sql.Timestamp.from(s.asOf()),
-                s.rows().size(), s.excluded().toString(), java.sql.Timestamp.from(Instant.now()));
+    /** Logs one served pull: snapshot instant, row count, exclusion counts and the SHA-256 of the bytes served. */
+    public void recordPull(String tenant, String role, Snapshot s, String sha256) {
+        logPull(tenant, role, s.asOf(), s.rows().size(), s.excluded().toString(), sha256, "served");
+    }
+
+    /** Logs a refused pull (export switched off), so every attempt leaves a trace. */
+    public void recordRefusedPull(String tenant, String role, Instant asOf, String outcome) {
+        logPull(tenant, role, asOf, 0, "{}", null, outcome);
+    }
+
+    private void logPull(String tenant, String role, Instant asOf, int rows, String excluded, String sha256, String outcome) {
+        jdbc.update("insert into export_pull (tenant_id, export_name, role, as_of, rows_out, excluded, pulled_at, sha256, outcome) "
+                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                tenant, "sms-reminders", role == null ? "unknown" : role, java.sql.Timestamp.from(asOf),
+                rows, excluded, java.sql.Timestamp.from(Instant.now()), sha256, outcome);
     }
 
     public static String toCsv(Snapshot s) {
