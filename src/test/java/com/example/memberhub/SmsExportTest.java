@@ -104,6 +104,8 @@ class SmsExportTest {
             assertThat(r.get("measure_code")).isEqualTo(String.join("|", expected)).isNotEmpty();
             assertThat(Arrays.stream(r.get("measure_code").split("\\|"))).allMatch(measures::contains);
             assertThat(r.get("first_name")).isEqualTo(g.firstName());
+            assertThat(r.get("language")).as("language as recorded, never defaulted")
+                    .isEqualTo(g.preferredLanguage() == null ? "" : g.preferredLanguage());
             assertThat(r.get("phone")).isEqualTo("+1" + g.phone()).matches("\\+1\\d{10}");
         }
         // Unknown consent stays in; Spanish speakers are flagged by language.
@@ -168,5 +170,18 @@ class SmsExportTest {
         List<Map<String, String>> after = pull();
         assertThat(after).hasSize(before.size() - 1);
         assertThat(after.stream().map(r -> r.get("token"))).doesNotContain(before.get(0).get("token"));
+    }
+
+    @Test @Order(7)
+    void languageWithoutATemplateKeepsItsRealCode() throws Exception {
+        // The vi member is held back today only by a wrong_number outcome; a later no_answer clears that.
+        String id = jdbc.queryForObject("select golden_id from golden_member where preferred_language = 'vi'", String.class);
+        String token = export.token("heron-point", id);
+        assertThat(pull().stream().map(r -> r.get("token"))).doesNotContain(token);
+        mvc.perform(post(T + "/outcomes").header("X-API-Key", "agent-k").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mbr_id\":\"" + id + "\",\"outcome\":\"no_answer\",\"contacted_at\":\"2026-12-14T10:00:00Z\","
+                        + "\"idempotency_key\":\"sms-test-vi\"}")).andExpect(status().isOk());
+        Map<String, String> row = pull().stream().filter(r -> r.get("token").equals(token)).findFirst().orElseThrow();
+        assertThat(row.get("language")).isEqualTo("vi");   // not relabelled en, not dropped
     }
 }

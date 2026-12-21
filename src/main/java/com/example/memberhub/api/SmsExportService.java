@@ -21,6 +21,9 @@ import java.util.*;
  * On top of that, a row needs a textable number: members whose last outcome was wrong_number are held
  * back (a text to a bad number reaches a stranger), as are members with no valid 10-digit phone.
  *
+ * language is the member's recorded preference, never defaulted or mapped to a template: a member whose
+ * language has no Orchard template (zh, vi) stays in with their real code (assumption: Orchard sends English).
+ *
  * Minimum necessary fields (approved by compliance): opaque export_token (never mbr_id), first_name,
  * phone, language, measure_code (every open in-scope measure for the person, '|'-joined in the configured
  * order, e.g. CBP|GSD, because there is one row per person).
@@ -104,7 +107,7 @@ public class SmsExportService {
                 continue;
             }
             rows.add(new Row(token(tenant, g.goldenId()), g.firstName(), "+1" + g.phone(),
-                    g.preferredLanguage() == null ? "en" : g.preferredLanguage(), measure));
+                    g.preferredLanguage() == null ? "" : g.preferredLanguage(), measure));   // as recorded, never defaulted
         }
         rows.sort(Comparator.comparing(Row::exportToken));   // stable order, unrelated to member IDs
         return new Snapshot(asOf, rows, excluded);

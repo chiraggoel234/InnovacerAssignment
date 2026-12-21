@@ -68,13 +68,15 @@ Full daily CSV snapshot, one row per person:
 - Tests: `SmsExportTest` (each exclusion rule, exact match with the call lists, no duplicates, no IDs or last
   names, stable token, revocation) and `SmsExportSwitchTest`.
 
-**Change note.** Added `GET /exports/sms-reminders.csv`: a full daily CSV built from golden records with the
-call list's own eligibility code, so the two always agree. One row per person: opaque stable token (not mbr_id),
-first name, phone, language, all open measure codes. New export-only key role, pull audit and an off switch.
-I exclude members whose last call ended `wrong_number`, because texting a reassigned number discloses PHI.
-Deferred: ingesting Orchard's STOP replies and delivery results (an admin resolves tokens by hand for now),
-`zh`/`vi` templates, delta files. Risks: rotating the token secret, or a merge changing the survivor, changes
-tokens; a revocation after the daily pull is only seen in the next one.
+**Change note.** A full daily CSV from the golden records, using the call list's own eligibility check so they
+can't drift: no revoked consent, deceased or pending members, no one without an open COL-E/CBP/GSD gap or reached
+in 14 days. One row per person: stable opaque token, first name, phone, language, open measures. I also left out
+wrong-number contacts, since texting a reassigned number leaks PHI.
+Assumption (pending compliance): language is the member's recorded preference, never defaulted; members without an
+Orchard template (zh, vi) stay in and get English.
+Deferred: automatic STOP handling (admins revoke manually, logged; when built, a STOP is never overwritten by a less
+restrictive source value), delivery results.
+Rollback: `SMS_EXPORT_ENABLED=false` or redeploy `de57ada`.
 
 ## Run
 
