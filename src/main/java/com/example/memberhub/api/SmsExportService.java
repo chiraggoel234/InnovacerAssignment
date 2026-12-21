@@ -35,20 +35,26 @@ public class SmsExportService {
 
     public record Row(String exportToken, String firstName, String phone, String language, String measureCode) {}
 
-    public record Snapshot(Instant asOf, List<Row> rows, Map<String, Integer> excluded) {}
+    /** goldenIds runs parallel to rows; it never leaves the service (it is not in the CSV). */
+    public record Snapshot(Instant asOf, List<Row> rows, List<String> goldenIds, Map<String, Integer> excluded) {}
+
+    /** issuedFor = the golden record the token was minted for; goldenId = where that person lives now. */
+    public record Resolution(String issuedFor, String goldenId, boolean remapped) {}
 
     private final JdbcTemplate jdbc;
+    private final GoldenRepository repo;
     private final CallListService callList;
     private final boolean enabled;
     private final String configuredSecret;
     private volatile byte[] secret;
     private final List<String> measurePriority;
 
-    public SmsExportService(JdbcTemplate jdbc, CallListService callList,
+    public SmsExportService(JdbcTemplate jdbc, GoldenRepository repo, CallListService callList,
                             @Value("${app.sms-export.enabled}") boolean enabled,
                             @Value("${app.sms-export.token-secret}") String secret,
                             @Value("${app.sms-export.measure-priority}") String measurePriority) {
         this.jdbc = jdbc;
+        this.repo = repo;
         this.callList = callList;
         this.enabled = enabled;
         // EXPORT_TOKEN_SECRET wins when set. Otherwise (or if it is the published dev value) the service
@@ -95,7 +101,7 @@ public class SmsExportService {
         List<GoldenRow> golden = jdbc.query("select * from golden_member where tenant_id = ? order by golden_id",
                 GoldenRepository.MAPPER, tenant);
         Map<String, Integer> excluded = new TreeMap<>();
-        List<Row> rows = new ArrayList<>();
+        List<Map.Entry<Row, String>> rows = new ArrayList<>();
         for (GoldenRow g : golden) {
             String why = callList.exclusion(g, asOf);
             if (why == null && "wrong_number".equals(g.lastContactOutcome())) why = "phone_unverified_wrong_number";
@@ -106,11 +112,12 @@ public class SmsExportService {
                 excluded.merge(why, 1, Integer::sum);
                 continue;
             }
-            rows.add(new Row(token(tenant, g.goldenId()), g.firstName(), "+1" + g.phone(),
-                    g.preferredLanguage() == null ? "" : g.preferredLanguage(), measure));   // as recorded, never defaulted
+            rows.add(Map.entry(new Row(token(tenant, g.goldenId()), g.firstName(), "+1" + g.phone(),
+                    g.preferredLanguage() == null ? "" : g.preferredLanguage(), measure), g.goldenId()));   // language as recorded, never defaulted
         }
-        rows.sort(Comparator.comparing(Row::exportToken));   // stable order, unrelated to member IDs
-        return new Snapshot(asOf, rows, excluded);
+        rows.sort(Comparator.comparing(e -> e.getKey().exportToken()));   // stable order, unrelated to member IDs
+        return new Snapshot(asOf, rows.stream().map(Map.Entry::getKey).toList(),
+                rows.stream().map(Map.Entry::getValue).toList(), excluded);
     }
 
     String measureCodes(GoldenRow g) {
@@ -130,10 +137,47 @@ public class SmsExportService {
         }
     }
 
-    /** Admin only: map a token Orchard sends back (opt-out, delivery failure) to its golden_id. */
-    public Optional<String> resolve(String tenant, String token) {
-        return jdbc.queryForList("select golden_id from golden_member where tenant_id = ?", String.class, tenant)
-                .stream().filter(id -> token(tenant, id).equals(token)).findFirst();
+    /**
+     * Admin only: map a token Orchard sends back (opt-out, delivery failure) to the person's current golden record.
+     * A survivor keeps its own token through a merge. A token issued for a record that has since been merged away
+     * is found in export_token and followed through member_xref to the survivor. The mapping never leaves us.
+     */
+    public Optional<Resolution> resolve(String tenant, String token) {
+        List<String> issued = jdbc.queryForList("select golden_id from export_token where tenant_id = ? and token = ?",
+                String.class, tenant, token);
+        String issuedFor = issued.isEmpty()
+                ? jdbc.queryForList("select golden_id from golden_member where tenant_id = ?", String.class, tenant)
+                        .stream().filter(id -> token(tenant, id).equals(token)).findFirst().orElse(null)
+                : issued.get(0);
+        if (issuedFor == null) return Optional.empty();
+        return repo.findByAnyId(tenant, issuedFor)
+                .map(g -> new Resolution(issuedFor, g.goldenId(), !g.goldenId().equals(issuedFor)));
+    }
+
+    /** Remember every token handed out, so it still resolves after the record it names is merged away. */
+    public void recordTokens(String tenant, Snapshot s) {
+        java.sql.Timestamp now = java.sql.Timestamp.from(Instant.now());
+        List<Object[]> args = new ArrayList<>();
+        for (int i = 0; i < s.rows().size(); i++) {
+            String t = s.rows().get(i).exportToken();
+            args.add(new Object[]{tenant, t, s.goldenIds().get(i), now, tenant, t});
+        }
+        try {
+            jdbc.batchUpdate("insert into export_token (tenant_id, token, golden_id, first_issued_at) select ?, ?, ?, ? "
+                    + "where not exists (select 1 from export_token where tenant_id = ? and token = ?)", args);
+        } catch (org.springframework.dao.DuplicateKeyException raced) {
+            // a concurrent pull recorded the same tokens; nothing is lost
+        }
+    }
+
+    /** SHA-256 of the exact CSV bytes, lowercase hex. */
+    public static String sha256(String csv) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(csv.getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(d);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public void recordPull(String tenant, String role, Snapshot s) {

@@ -184,4 +184,54 @@ class SmsExportTest {
         Map<String, String> row = pull().stream().filter(r -> r.get("token").equals(token)).findFirst().orElseThrow();
         assertThat(row.get("language")).isEqualTo("vi");   // not relabelled en, not dropped
     }
+
+    @Test @Order(8)
+    void sameSnapshotGivesTheSameFileWithCountChecksumAndGeneratedAt() throws Exception {
+        var a = mvc.perform(get(CSV).param("as_of", DAY).header("X-API-Key", "export-k")).andExpect(status().isOk()).andReturn().getResponse();
+        var b = mvc.perform(get(CSV).param("as_of", DAY).header("X-API-Key", "export-k")).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(b.getContentAsString()).isEqualTo(a.getContentAsString());
+        assertThat(b.getHeader("X-Export-SHA256")).isEqualTo(a.getHeader("X-Export-SHA256"))
+                .isEqualTo(SmsExportService.sha256(a.getContentAsString()));
+        assertThat(a.getHeader("ETag")).isEqualTo("\"" + a.getHeader("X-Export-SHA256") + "\"");
+        assertThat(a.getHeader("X-Export-Snapshot-Date")).isEqualTo(DAY);
+        assertThat(Integer.parseInt(a.getHeader("X-Export-Row-Count")))
+                .isEqualTo(a.getContentAsString().split("\r\n").length - 1);
+        assertThat(Instant.parse(a.getHeader("X-Export-Generated-At"))).isNotNull();
+        assertThat(a.getContentAsString()).doesNotContain("generated");   // the stamp lives in headers, not the bytes
+
+        // A change between pulls of the same snapshot shows up as a different checksum.
+        String tok = a.getContentAsString().split("\r\n")[1].split(",")[0];
+        String id = goldenByToken().get(tok).goldenId();
+        mvc.perform(post(T + "/outcomes").header("X-API-Key", "agent-k").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mbr_id\":\"" + id + "\",\"outcome\":\"declined\",\"contacted_at\":\"2026-12-10T15:00:00Z\","
+                        + "\"consent\":\"revoked\",\"idempotency_key\":\"sms-test-sha\"}")).andExpect(status().isOk());
+        var c = mvc.perform(get(CSV).param("as_of", DAY).header("X-API-Key", "export-k")).andReturn().getResponse();
+        assertThat(c.getHeader("X-Export-SHA256")).isNotEqualTo(a.getHeader("X-Export-SHA256"));
+        assertThat(c.getHeader("X-Export-Snapshot-Date")).isEqualTo(DAY);
+        assertThat(c.getContentAsString()).doesNotContain(tok);
+    }
+
+    @Test @Order(9)
+    void mergedAwayTokenResolvesToTheSurvivorOnOurSideOnly() throws Exception {
+        // Simulate a token Orchard received before Paco (SYN-M-105520) was merged into Francisco (SYN-M-865789).
+        String old = export.token("heron-point", "SYN-M-105520");
+        jdbc.update("insert into export_token (tenant_id, token, golden_id, first_issued_at) values ('heron-point', ?, 'SYN-M-105520', current_timestamp)", old);
+        JsonNode r = om.readTree(mvc.perform(post(T + "/admin/export-tokens/resolve").header("X-API-Key", "admin-k")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"export_token\":\"" + old + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(r.get("golden_id").asText()).isEqualTo("SYN-M-865789");
+        assertThat(r.get("issued_for").asText()).isEqualTo("SYN-M-105520");
+        assertThat(r.get("remapped_by_merge").asBoolean()).isTrue();
+
+        // The survivor keeps its own token, and every token sent out is remembered.
+        String survivor = export.token("heron-point", "SYN-M-865789");
+        JsonNode s = om.readTree(mvc.perform(post(T + "/admin/export-tokens/resolve").header("X-API-Key", "admin-k")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"export_token\":\"" + survivor + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(s.get("remapped_by_merge").asBoolean()).isFalse();
+        Integer exported = jdbc.queryForObject("select count(distinct token) from export_token where golden_id <> 'SYN-M-105520'", Integer.class);
+        assertThat(exported).isGreaterThan(0);
+        assertThat(pull()).allSatisfy(row -> assertThat(jdbc.queryForObject(
+                "select count(*) from export_token where token = ?", Integer.class, row.get("token"))).isEqualTo(1));
+    }
 }

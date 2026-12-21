@@ -62,21 +62,23 @@ Full daily CSV snapshot, one row per person:
 - **Held back on top: last outcome `wrong_number`** (decision, see note) and members with no valid phone.
 - `export_token` is an HMAC of tenant + golden ID (secret from `EXPORT_TOKEN_SECRET`, else generated once and kept in `app_secret`): opaque, stable day to day,
   never the mbr_id. Admin-only `POST /admin/export-tokens/resolve` maps it back for opt-outs and delivery results.
+- Each response carries `X-Export-Snapshot-Date`, `X-Export-Row-Count`, `X-Export-SHA256` (= `ETag`) and
+  `X-Export-Generated-At`. The snapshot defaults to today 00:00 UTC, so a retry returns identical bytes unless data
+  changed; a different SHA-256 for the same date means it did.
+- Every token sent is kept in `export_token`; after a merge an old token resolves to the survivor (admin only).
 - New `export` role: an export key can pull `/exports/**` and nothing else. Every pull is recorded in
   `export_pull` with counts only.
 - Off switch: `SMS_EXPORT_ENABLED=false` returns 503 `export_disabled`; the API and call list stay up.
 - Tests: `SmsExportTest` (each exclusion rule, exact match with the call lists, no duplicates, no IDs or last
   names, stable token, revocation) and `SmsExportSwitchTest`.
 
-**Change note.** A full daily CSV from the golden records, using the call list's own eligibility check so they
-can't drift: no revoked consent, deceased or pending members, no one without an open COL-E/CBP/GSD gap or reached
-in 14 days. One row per person: stable opaque token, first name, phone, language, open measures. I also left out
-wrong-number contacts, since texting a reassigned number leaks PHI.
-Assumption (pending compliance): language is the member's recorded preference, never defaulted; members without an
-Orchard template (zh, vi) stay in and get English.
-Deferred: automatic STOP handling (admins revoke manually, logged; when built, a STOP is never overwritten by a less
-restrictive source value), delivery results.
-Rollback: `SMS_EXPORT_ENABLED=false` or redeploy `de57ada`.
+**Change note.** A daily CSV snapshot from golden records, reusing the call list's eligibility check: no revoked, deceased or pending members, no closed gaps, nobody reached in 14 days. One row per person: stable opaque token, first name, phone, language, open measures. Wrong-number contacts are excluded to avoid texting strangers. Headers carry row count, SHA-256 and a generated-at stamp; the same snapshot gives identical bytes.
+
+Assumptions (pending Ingrid): zh/vi members get English, language never rewritten; merges keep the survivor's token, old tokens map back on our side; revocations wait for the next daily pull, no urgent suppression list.
+
+Deferred: automatic STOP handling.
+
+Rollback: `SMS_EXPORT_ENABLED=false` (503; API and call list unaffected).
 
 ## Run
 
