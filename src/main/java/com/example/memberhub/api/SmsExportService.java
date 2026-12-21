@@ -37,22 +37,20 @@ public class SmsExportService {
     private final JdbcTemplate jdbc;
     private final CallListService callList;
     private final boolean enabled;
-    private final byte[] secret;
-    private final boolean secretUsable;
+    private final String configuredSecret;
+    private volatile byte[] secret;
     private final List<String> measurePriority;
 
     public SmsExportService(JdbcTemplate jdbc, CallListService callList,
                             @Value("${app.sms-export.enabled}") boolean enabled,
                             @Value("${app.sms-export.token-secret}") String secret,
-                            @Value("${app.sms-export.measure-priority}") String measurePriority,
-                            @Value("${DATABASE_URL:}") String databaseUrl) {
+                            @Value("${app.sms-export.measure-priority}") String measurePriority) {
         this.jdbc = jdbc;
         this.callList = callList;
         this.enabled = enabled;
-        this.secret = secret.getBytes(StandardCharsets.UTF_8);
-        // Deployed against a real database with the published dev secret: tokens would be guessable.
-        // Refuse the export only (the rest of the service stays up) instead of failing startup.
-        this.secretUsable = !secret.isBlank() && (databaseUrl.isBlank() || !DEV_SECRET.equals(secret));
+        // EXPORT_TOKEN_SECRET wins when set. Otherwise (or if it is the published dev value) the service
+        // generates a random secret once and keeps it in app_secret, so tokens stay stable across restarts.
+        this.configuredSecret = secret == null || secret.isBlank() || DEV_SECRET.equals(secret) ? null : secret;
         this.measurePriority = Arrays.stream(measurePriority.split(",")).map(String::trim).toList();
     }
 
@@ -61,7 +59,33 @@ public class SmsExportService {
     }
 
     public boolean configured() {
-        return secretUsable;
+        return true;
+    }
+
+    private byte[] secret() {
+        byte[] s = secret;
+        if (s != null) return s;
+        synchronized (this) {
+            if (secret == null) {
+                String value = configuredSecret != null ? configuredSecret : storedSecret();
+                secret = value.getBytes(StandardCharsets.UTF_8);
+            }
+            return secret;
+        }
+    }
+
+    private String storedSecret() {
+        List<String> found = jdbc.queryForList("select secret_value from app_secret where name = 'sms_export_token'", String.class);
+        if (!found.isEmpty()) return found.get(0);
+        byte[] random = new byte[32];
+        new java.security.SecureRandom().nextBytes(random);
+        try {
+            jdbc.update("insert into app_secret (name, secret_value, created_at) values ('sms_export_token', ?, ?)",
+                    Base64.getUrlEncoder().withoutPadding().encodeToString(random), java.sql.Timestamp.from(Instant.now()));
+        } catch (org.springframework.dao.DuplicateKeyException raced) {
+            // another instance created it first; use theirs
+        }
+        return jdbc.queryForObject("select secret_value from app_secret where name = 'sms_export_token'", String.class);
     }
 
     public Snapshot snapshot(String tenant, Instant asOf) {
@@ -95,7 +119,7 @@ public class SmsExportService {
     public String token(String tenant, String goldenId) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
+            mac.init(new SecretKeySpec(secret(), "HmacSHA256"));
             byte[] h = mac.doFinal((tenant + "|" + goldenId).getBytes(StandardCharsets.UTF_8));
             return "smx_" + Base64.getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOf(h, 16));
         } catch (GeneralSecurityException e) {

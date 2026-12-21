@@ -60,7 +60,7 @@ Full daily CSV snapshot, one row per person:
   no deceased or pending enrollment, at least one open COL-E/CBP/GSD gap, not reached in the last 14 days.
   Unknown consent stays in. Being on a call list does not block a text.
 - **Held back on top: last outcome `wrong_number`** (decision, see note) and members with no valid phone.
-- `export_token` is an HMAC of tenant + golden ID (secret `EXPORT_TOKEN_SECRET`): opaque, stable day to day,
+- `export_token` is an HMAC of tenant + golden ID (secret from `EXPORT_TOKEN_SECRET`, else generated once and kept in `app_secret`): opaque, stable day to day,
   never the mbr_id. Admin-only `POST /admin/export-tokens/resolve` maps it back for opt-outs and delivery results.
 - New `export` role: an export key can pull `/exports/**` and nothing else. Every pull is recorded in
   `export_pull` with counts only.

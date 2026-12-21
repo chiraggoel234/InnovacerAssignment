@@ -47,7 +47,7 @@ app:
     # Off switch: SMS_EXPORT_ENABLED=false makes the endpoint answer 503 export_disabled.
     enabled: ${SMS_EXPORT_ENABLED:true}
     # Secret for the opaque per-member export token (HMAC). Rotating it changes every token.
-    # Deployments must set it; with the dev value the export refuses to run against PostgreSQL.
+    # Unset (or the dev value): the service generates one and stores it in app_secret.
     token-secret: ${EXPORT_TOKEN_SECRET:dev-export-token-secret}
     # measure_code lists every open in-scope measure, '|'-joined in this order (one row per person).
     measure-priority: ${SMS_MEASURE_PRIORITY:COL-E,CBP,GSD}
