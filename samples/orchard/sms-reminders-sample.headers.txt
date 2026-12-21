@@ -1,0 +1,14 @@
+HTTP/1.1 200 
+X-Request-Id: 74faab89-20d9-4c4d-8bff-1553c8973a54
+ETag: "90105167be3b42d7aac5cb0fceac687129b325addb436b16b73173f27aa16c87"
+Content-Disposition: attachment; filename="sms-reminders-heron-point-2026-12-15.csv"
+Cache-Control: no-store
+X-Export-Snapshot-Date: 2026-12-15
+X-Export-As-Of: 2026-12-15T06:00:00Z
+X-Export-Row-Count: 73
+X-Export-SHA256: 90105167be3b42d7aac5cb0fceac687129b325addb436b16b73173f27aa16c87
+X-Export-Generated-At: 2026-12-21T16:54:29.585116100Z
+Content-Type: text/csv;charset=UTF-8
+Content-Length: 4453
+Date: Mon, 21 Dec 2026 16:54:29 GMT
+

@@ -73,10 +73,9 @@ Full daily CSV snapshot, one row per person:
 - Tests: `SmsExportTest` (each exclusion rule, exact match with the call lists, no duplicates, no IDs or last
   names, stable token, revocation) and `SmsExportSwitchTest`.
 
-**Change note.** A daily CSV recomputed on every pull from golden records, reusing the call list's eligibility check: no revoked, deceased or pending members, no closed gaps, nobody reached in 14 days. One row per person: stable opaque token, first name, phone, language, open measures. Wrong-number contacts excluded. Snapshot date follows US Central; headers carry row count, SHA-256 and a UTC generated-at stamp. Same data, same bytes; every pull is logged. Orchard retries on mismatch, skipping the day if unverifiable.
-Assumptions (pending Ingrid): zh/vi get English; merges keep the survivor's token, old tokens map back on our side; revocations apply from the next pull.
-Deferred: automatic STOP handling.
-Rollback: `SMS_EXPORT_ENABLED=false` (503; API and call list unaffected).
+**Change note.** Daily CSV recomputed per pull from golden records, using the call list's eligibility check: no revoked, deceased or pending members, no closed gaps, nobody reached in 14 days. One row per person: stable opaque token, first name, phone, language, open measures; wrong-number contacts excluded. US Central snapshot date; headers carry row count, SHA-256, UTC generated-at. Same data, same bytes; every pull logged. Orchard retries on mismatch, else skips the day.
+Assumptions (pending Ingrid/Orchard): UTF-8, CRLF, header row, E.164 phones, `|`-joined measures; zh/vi get English; merges keep the survivor's token, old tokens map back here; revocations apply next pull. Synthetic sample file sent for validation (`samples/orchard/`).
+Deferred: automatic STOP handling. Rollback: `SMS_EXPORT_ENABLED=false`.
 
 Assumptions (pending Ingrid): zh/vi members get English, language never rewritten; merges keep the survivor's token, old tokens map back on our side; revocations wait for the next daily pull, no urgent suppression list.
 
